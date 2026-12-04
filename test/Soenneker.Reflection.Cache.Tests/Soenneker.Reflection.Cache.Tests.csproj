@@ -15,7 +15,7 @@
         <PackageReference Include="Soenneker.Tests.Attributes.Local" Version="11.0.204" />
         <PackageReference Include="Soenneker.Tests.Benchmark" Version="11.0.272" />
         <PackageReference Include="TUnit" Version="1.90.3" />
-        <PackageReference Include="Serilog.Sinks.XUnit.Injectable" Version="11.0.314" />
+        <PackageReference Include="Serilog.Sinks.XUnit.Injectable" Version="11.0.316" />
     </ItemGroup>
 
     <ItemGroup>
