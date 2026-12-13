@@ -38,7 +38,7 @@ public sealed class CachedMakeGenericType : ICachedMakeGenericType
             return null;
 
         // Collision-free key (prevents wrong-type returns under rare hash collisions)
-        TypeHandleSequenceKey key = TypeHandleSequenceKey.FromTypes(typeArguments);
+        TypeHandleSequenceKey key = TypeHandleSequenceKey.ForLookup(typeArguments);
 
         if (_threadSafe)
         {
@@ -51,7 +51,7 @@ public sealed class CachedMakeGenericType : ICachedMakeGenericType
             CachedType wrapped = _cachedTypes.GetCachedType(constructed);
 
             // Benign race okay; TryAdd avoids replacing
-            map.TryAdd(key, wrapped);
+            map.TryAdd(key.Snapshot(), wrapped);
             return wrapped;
         }
         else
@@ -63,7 +63,7 @@ public sealed class CachedMakeGenericType : ICachedMakeGenericType
             Type constructed = baseType.MakeGenericType(typeArguments);
             CachedType wrapped = _cachedTypes.GetCachedType(constructed);
 
-            map.TryAdd(key, wrapped);
+            map.TryAdd(key.Snapshot(), wrapped);
             return wrapped;
         }
     }
@@ -270,7 +270,7 @@ public sealed class CachedMakeGenericType : ICachedMakeGenericType
             return baseType.IsGenericTypeDefinition ? null : _cachedType;
 
         // Probe cache without allocating/filling a Type[] (allocate only on miss)
-        TypeHandleSequenceKey key = TypeHandleSequenceKey.FromCachedTypes(cachedTypeArguments);
+        TypeHandleSequenceKey key = TypeHandleSequenceKey.ForLookup(cachedTypeArguments);
 
         if (_threadSafe)
         {
@@ -286,7 +286,7 @@ public sealed class CachedMakeGenericType : ICachedMakeGenericType
             CachedType wrapped = _cachedTypes.GetCachedType(constructed);
 
             // Benign race okay; TryAdd avoids replacing
-            map.TryAdd(key, wrapped);
+            map.TryAdd(key.Snapshot(), wrapped);
             return wrapped;
         }
         else
@@ -302,7 +302,7 @@ public sealed class CachedMakeGenericType : ICachedMakeGenericType
             Type constructed = baseType.MakeGenericType(typeArguments);
             CachedType wrapped = _cachedTypes.GetCachedType(constructed);
 
-            map.TryAdd(key, wrapped);
+            map.TryAdd(key.Snapshot(), wrapped);
             return wrapped;
         }
     }

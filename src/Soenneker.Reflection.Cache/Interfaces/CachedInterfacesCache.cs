@@ -4,7 +4,7 @@ using Soenneker.Reflection.Cache.Types;
 
 namespace Soenneker.Reflection.Cache.Interfaces;
 
-internal sealed class CachedInterfacesCache
+internal readonly struct CachedInterfacesCache
 {
     public readonly CachedType[] CachedArray;
     public readonly FrozenDictionary<string, CachedType> Map;

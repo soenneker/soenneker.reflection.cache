@@ -162,7 +162,7 @@ public sealed class CachedMethod : ICachedMethod
             return MethodInfo.IsGenericMethodDefinition ? null : this;
 
         // Probe cache without allocating/filling a Type[] (allocate only on miss)
-        TypeHandleSequenceKey key = TypeHandleSequenceKey.FromCachedTypes(cachedTypes);
+        TypeHandleSequenceKey key = TypeHandleSequenceKey.ForLookup(cachedTypes);
 
         IConstructedGenericCache cache = GetGenericMethodCache();
 
@@ -177,7 +177,7 @@ public sealed class CachedMethod : ICachedMethod
         var newCached = new CachedMethod(genericMethodInfo, _cachedTypes, _threadSafe);
 
         // Store (idempotent under contention)
-        cache.SetIfAbsent(key, newCached);
+        cache.SetIfAbsent(key.Snapshot(), newCached);
 
         return newCached;
     }

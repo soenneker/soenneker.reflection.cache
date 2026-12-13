@@ -11,27 +11,22 @@ namespace Soenneker.Reflection.Cache.Properties;
 /// <inheritdoc cref="ICachedProperties"/>
 public sealed class CachedProperties : ICachedProperties
 {
-    private readonly CachedType _cachedType;
-    private readonly CachedTypes _cachedTypes;
-    private readonly bool _threadSafe;
-
     private readonly CachedPropertiesCache _built;
 
     [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime reflection requires members that trimming may remove. Use statically registered metadata instead.")]
     public CachedProperties(CachedType cachedType, CachedTypes cachedTypes, bool threadSafe = true)
     {
-        _cachedType = cachedType ?? throw new ArgumentNullException(nameof(cachedType));
-        _cachedTypes = cachedTypes ?? throw new ArgumentNullException(nameof(cachedTypes));
-        _threadSafe = threadSafe;
+        ArgumentNullException.ThrowIfNull(cachedType);
+        ArgumentNullException.ThrowIfNull(cachedTypes);
 
-        _built = BuildAll();
+        _built = BuildAll(cachedType, cachedTypes, threadSafe);
     }
 
     [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime reflection requires members that trimming may remove. Use statically registered metadata instead.")]
-    private CachedPropertiesCache BuildAll()
+    private static CachedPropertiesCache BuildAll(CachedType cachedType, CachedTypes cachedTypes, bool threadSafe)
     {
         // Single reflection hit; reuse array
-        PropertyInfo[] props = _cachedType.Type!.GetProperties(_cachedTypes.Options.PropertyFlags);
+        PropertyInfo[] props = cachedType.Type!.GetProperties(cachedTypes.Options.PropertyFlags);
         int len = props.Length;
 
         var cached = new CachedProperty[len];
@@ -40,7 +35,7 @@ public sealed class CachedProperties : ICachedProperties
         for (var i = 0; i < len; i++)
         {
             PropertyInfo pi = props[i];
-            var cp = new CachedProperty(pi, _cachedTypes, _threadSafe);
+            var cp = new CachedProperty(pi, cachedTypes, threadSafe);
             cached[i] = cp;
 
             // Property names are unique per declaring type for given flags; using name matches original behavior.

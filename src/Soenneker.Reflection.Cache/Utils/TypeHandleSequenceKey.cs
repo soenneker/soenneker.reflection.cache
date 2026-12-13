@@ -15,11 +15,11 @@ internal readonly struct TypeHandleSequenceKey : IEquatable<TypeHandleSequenceKe
     private readonly RuntimeTypeHandle _h1;
     private readonly RuntimeTypeHandle _h2;
     private readonly RuntimeTypeHandle _h3;
-    private readonly RuntimeTypeHandle[]? _rest;
+    private readonly Array? _rest;
     private readonly int _hash;
 
     private TypeHandleSequenceKey(int length, RuntimeTypeHandle h0, RuntimeTypeHandle h1, RuntimeTypeHandle h2, RuntimeTypeHandle h3,
-        RuntimeTypeHandle[]? rest, int hash)
+        Array? rest, int hash)
     {
         _length = length;
         _h0 = h0;
@@ -30,189 +30,91 @@ internal readonly struct TypeHandleSequenceKey : IEquatable<TypeHandleSequenceKe
         _hash = hash;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static TypeHandleSequenceKey FromTypes(Type[] types)
+    // Large lookup keys borrow the input only for the synchronous lookup. Snapshot the
+    // remaining handles before inserting a key into either dictionary.
+    public static TypeHandleSequenceKey ForLookup(Type[] types)
     {
-        if (types is null)
-            throw new ArgumentNullException(nameof(types));
-
-        int length = types.Length;
-
-        RuntimeTypeHandle h0 = default, h1 = default, h2 = default, h3 = default;
-        RuntimeTypeHandle[]? rest = null;
-
-        var hc = new HashCode();
-        hc.Add(length);
-
-        for (var i = 0; i < length; i++)
+        ArgumentNullException.ThrowIfNull(types);
+        return types.Length switch
         {
-            RuntimeTypeHandle h = types[i].TypeHandle;
-            hc.Add(h);
-
-            switch (i)
-            {
-                case 0:
-                    h0 = h;
-                    break;
-                case 1:
-                    h1 = h;
-                    break;
-                case 2:
-                    h2 = h;
-                    break;
-                case 3:
-                    h3 = h;
-                    break;
-                default:
-                    rest ??= new RuntimeTypeHandle[length - 4];
-                    rest[i - 4] = h;
-                    break;
-            }
-        }
-
-        return new TypeHandleSequenceKey(length, h0, h1, h2, h3, rest, hc.ToHashCode());
+            0 => default,
+            1 => From1(types[0].TypeHandle),
+            2 => From2(types[0].TypeHandle, types[1].TypeHandle),
+            3 => From3(types[0].TypeHandle, types[1].TypeHandle, types[2].TypeHandle),
+            4 => From4(types[0].TypeHandle, types[1].TypeHandle, types[2].TypeHandle, types[3].TypeHandle),
+            _ => LongKey(types.Length, types[0].TypeHandle, types[1].TypeHandle, types[2].TypeHandle, types[3].TypeHandle, types)
+        };
     }
 
-    /// <summary>
-    /// Creates a key from CachedTypes and fills the provided <paramref name="typeArguments"/> array in a single pass.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static TypeHandleSequenceKey FromCachedTypes(CachedType[] cachedTypes, Type[] typeArguments)
+    public static TypeHandleSequenceKey ForLookup(CachedType[] types)
     {
-        if (cachedTypes is null)
-            throw new ArgumentNullException(nameof(cachedTypes));
-        if (typeArguments is null)
-            throw new ArgumentNullException(nameof(typeArguments));
-        if (typeArguments.Length != cachedTypes.Length)
-            throw new ArgumentException("typeArguments must match cachedTypes length", nameof(typeArguments));
-
-        int length = cachedTypes.Length;
-
-        RuntimeTypeHandle h0 = default, h1 = default, h2 = default, h3 = default;
-        RuntimeTypeHandle[]? rest = null;
-
-        var hc = new HashCode();
-        hc.Add(length);
-
-        for (var i = 0; i < length; i++)
+        ArgumentNullException.ThrowIfNull(types);
+        return types.Length switch
         {
-            Type t = cachedTypes[i].Type!;
-            typeArguments[i] = t;
-
-            RuntimeTypeHandle h = t.TypeHandle;
-            hc.Add(h);
-
-            switch (i)
-            {
-                case 0:
-                    h0 = h;
-                    break;
-                case 1:
-                    h1 = h;
-                    break;
-                case 2:
-                    h2 = h;
-                    break;
-                case 3:
-                    h3 = h;
-                    break;
-                default:
-                    rest ??= new RuntimeTypeHandle[length - 4];
-                    rest[i - 4] = h;
-                    break;
-            }
-        }
-
-        return new TypeHandleSequenceKey(length, h0, h1, h2, h3, rest, hc.ToHashCode());
+            0 => default,
+            1 => From1(types[0].Type!.TypeHandle),
+            2 => From2(types[0].Type!.TypeHandle, types[1].Type!.TypeHandle),
+            3 => From3(types[0].Type!.TypeHandle, types[1].Type!.TypeHandle, types[2].Type!.TypeHandle),
+            4 => From4(types[0].Type!.TypeHandle, types[1].Type!.TypeHandle, types[2].Type!.TypeHandle, types[3].Type!.TypeHandle),
+            _ => LongKey(types.Length, types[0].Type!.TypeHandle, types[1].Type!.TypeHandle, types[2].Type!.TypeHandle, types[3].Type!.TypeHandle, types)
+        };
     }
 
-    /// <summary>
-    /// Creates a key from CachedTypes without allocating/filling a Type[].
-    /// Useful when you want to probe a cache first and only allocate the Type[] on a miss.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static TypeHandleSequenceKey FromCachedTypes(CachedType[] cachedTypes)
+    private static TypeHandleSequenceKey LongKey(int length, RuntimeTypeHandle h0, RuntimeTypeHandle h1,
+        RuntimeTypeHandle h2, RuntimeTypeHandle h3, Array types)
     {
-        if (cachedTypes is null)
-            throw new ArgumentNullException(nameof(cachedTypes));
+        var hash = new HashCode();
+        hash.Add(length);
+        hash.Add(h0);
+        hash.Add(h1);
+        hash.Add(h2);
+        hash.Add(h3);
+        for (int i = 4; i < length; i++)
+            hash.Add(GetHandle(types, i));
 
-        int length = cachedTypes.Length;
+        return new TypeHandleSequenceKey(length, h0, h1, h2, h3, types, hash.ToHashCode());
+    }
 
-        RuntimeTypeHandle h0 = default, h1 = default, h2 = default, h3 = default;
-        RuntimeTypeHandle[]? rest = null;
+    private static RuntimeTypeHandle GetHandle(Array types, int index) => types switch
+    {
+        RuntimeTypeHandle[] handles => handles[index - 4],
+        Type[] raw => raw[index].TypeHandle,
+        _ => ((CachedType[])types)[index].Type!.TypeHandle
+    };
 
-        var hc = new HashCode();
-        hc.Add(length);
+    public TypeHandleSequenceKey Snapshot()
+    {
+        if (_rest == null || _rest is RuntimeTypeHandle[])
+            return this;
 
-        for (var i = 0; i < length; i++)
-        {
-            RuntimeTypeHandle h = cachedTypes[i].Type!.TypeHandle;
-            hc.Add(h);
-
-            switch (i)
-            {
-                case 0:
-                    h0 = h;
-                    break;
-                case 1:
-                    h1 = h;
-                    break;
-                case 2:
-                    h2 = h;
-                    break;
-                case 3:
-                    h3 = h;
-                    break;
-                default:
-                    rest ??= new RuntimeTypeHandle[length - 4];
-                    rest[i - 4] = h;
-                    break;
-            }
-        }
-
-        return new TypeHandleSequenceKey(length, h0, h1, h2, h3, rest, hc.ToHashCode());
+        var handles = new RuntimeTypeHandle[_length - 4];
+        for (int i = 4; i < _length; i++)
+            handles[i - 4] = GetHandle(_rest, i);
+        return new TypeHandleSequenceKey(_length, _h0, _h1, _h2, _h3, handles, _hash);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static TypeHandleSequenceKey From1(RuntimeTypeHandle h0)
     {
-        var hc = new HashCode();
-        hc.Add(1);
-        hc.Add(h0);
-        return new TypeHandleSequenceKey(1, h0, default, default, default, null, hc.ToHashCode());
+        return new TypeHandleSequenceKey(1, h0, default, default, default, null, HashCode.Combine(1, h0));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static TypeHandleSequenceKey From2(RuntimeTypeHandle h0, RuntimeTypeHandle h1)
     {
-        var hc = new HashCode();
-        hc.Add(2);
-        hc.Add(h0);
-        hc.Add(h1);
-        return new TypeHandleSequenceKey(2, h0, h1, default, default, null, hc.ToHashCode());
+        return new TypeHandleSequenceKey(2, h0, h1, default, default, null, HashCode.Combine(2, h0, h1));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static TypeHandleSequenceKey From3(RuntimeTypeHandle h0, RuntimeTypeHandle h1, RuntimeTypeHandle h2)
     {
-        var hc = new HashCode();
-        hc.Add(3);
-        hc.Add(h0);
-        hc.Add(h1);
-        hc.Add(h2);
-        return new TypeHandleSequenceKey(3, h0, h1, h2, default, null, hc.ToHashCode());
+        return new TypeHandleSequenceKey(3, h0, h1, h2, default, null, HashCode.Combine(3, h0, h1, h2));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static TypeHandleSequenceKey From4(RuntimeTypeHandle h0, RuntimeTypeHandle h1, RuntimeTypeHandle h2, RuntimeTypeHandle h3)
     {
-        var hc = new HashCode();
-        hc.Add(4);
-        hc.Add(h0);
-        hc.Add(h1);
-        hc.Add(h2);
-        hc.Add(h3);
-        return new TypeHandleSequenceKey(4, h0, h1, h2, h3, null, hc.ToHashCode());
+        return new TypeHandleSequenceKey(4, h0, h1, h2, h3, null, HashCode.Combine(4, h0, h1, h2, h3));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -232,19 +134,9 @@ internal readonly struct TypeHandleSequenceKey : IEquatable<TypeHandleSequenceKe
         if (_length <= 4)
             return true;
 
-        RuntimeTypeHandle[]? a = _rest;
-        RuntimeTypeHandle[]? b = other._rest;
-
-        // both should be non-null if length > 4, but keep it defensive
-        if (a is null || b is null)
-            return false;
-
-        int len = _length - 4;
-        for (var i = 0; i < len; i++)
-        {
-            if (!a[i].Equals(b[i]))
+        for (int i = 4; i < _length; i++)
+            if (!GetHandle(_rest!, i).Equals(GetHandle(other._rest!, i)))
                 return false;
-        }
 
         return true;
     }

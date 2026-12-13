@@ -3,7 +3,7 @@ using System.Reflection;
 
 namespace Soenneker.Reflection.Cache.Fields;
 
-internal sealed class CachedFieldsCache
+internal readonly struct CachedFieldsCache
 {
     public readonly CachedField[] CachedArray;
     public readonly FrozenDictionary<string, CachedField> MapByName;

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using Soenneker.Reflection.Cache.Options;
 using Soenneker.Reflection.Cache.Types.Abstract;
 
@@ -17,8 +18,8 @@ public sealed class CachedTypes : ICachedTypes
     private readonly Dictionary<Type, CachedType>? _byType;
 
     // name cache: input string -> CachedType (can be null-type for misses)
-    private readonly ConcurrentDictionary<string, CachedType>? _concurrentByName;
-    private readonly Dictionary<string, CachedType>? _byName;
+    private ConcurrentDictionary<string, CachedType>? _concurrentByName;
+    private Dictionary<string, CachedType>? _byName;
 
     public ReflectionCacheOptions Options { get; private set; }
 
@@ -28,15 +29,9 @@ public sealed class CachedTypes : ICachedTypes
         _threadSafe = threadSafe;
 
         if (threadSafe)
-        {
             _concurrentByType = new ConcurrentDictionary<Type, CachedType>();
-            _concurrentByName = new ConcurrentDictionary<string, CachedType>(StringComparer.Ordinal);
-        }
         else
-        {
             _byType = new Dictionary<Type, CachedType>();
-            _byName = new Dictionary<string, CachedType>(StringComparer.Ordinal);
-        }
     }
 
     [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime reflection requires members that trimming may remove. Use statically registered metadata instead.")]
@@ -48,7 +43,8 @@ public sealed class CachedTypes : ICachedTypes
 
         if (_threadSafe)
         {
-            ConcurrentDictionary<string, CachedType>? byName = _concurrentByName!;
+            var byName = LazyInitializer.EnsureInitialized(ref _concurrentByName,
+                static () => new ConcurrentDictionary<string, CachedType>(StringComparer.Ordinal));
             if (byName.TryGetValue(typeName, out CachedType? cached))
                 return cached;
 
@@ -62,7 +58,7 @@ public sealed class CachedTypes : ICachedTypes
         }
         else
         {
-            Dictionary<string, CachedType>? byName = _byName!;
+            var byName = _byName ??= new Dictionary<string, CachedType>(StringComparer.Ordinal);
             if (byName.TryGetValue(typeName, out CachedType? cached))
                 return cached;
 

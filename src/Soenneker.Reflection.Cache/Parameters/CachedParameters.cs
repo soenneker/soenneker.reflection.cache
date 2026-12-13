@@ -11,41 +11,33 @@ namespace Soenneker.Reflection.Cache.Parameters;
 /// <inheritdoc cref="ICachedParameters"/>
 public sealed class CachedParameters : ICachedParameters
 {
-    private readonly ParameterInfo[] _parameterInfos;
-    private readonly CachedTypes _cachedTypes;
-
     private readonly CachedParametersCache _built;
 
     [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime reflection requires members that trimming may remove. Use statically registered metadata instead.")]
     public CachedParameters(CachedMethod cachedMethod, CachedTypes cachedTypes, bool threadSafe = true)
     {
         if (cachedMethod is null) throw new ArgumentNullException(nameof(cachedMethod));
-        _cachedTypes = cachedTypes ?? throw new ArgumentNullException(nameof(cachedTypes));
-        _parameterInfos = cachedMethod.MethodInfo?.GetParameters() ?? [];
-        _built = BuildAll();
+        ArgumentNullException.ThrowIfNull(cachedTypes);
+        _built = BuildAll(cachedMethod.MethodInfo?.GetParameters() ?? [], cachedTypes);
     }
 
     [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime reflection requires members that trimming may remove. Use statically registered metadata instead.")]
     public CachedParameters(CachedConstructor cachedConstructor, CachedTypes cachedTypes, bool threadSafe = true)
     {
         if (cachedConstructor is null) throw new ArgumentNullException(nameof(cachedConstructor));
-        _cachedTypes = cachedTypes ?? throw new ArgumentNullException(nameof(cachedTypes));
-        _parameterInfos = cachedConstructor.ConstructorInfo?.GetParameters() ?? [];
-        _built = BuildAll();
+        ArgumentNullException.ThrowIfNull(cachedTypes);
+        _built = BuildAll(cachedConstructor.ConstructorInfo?.GetParameters() ?? [], cachedTypes);
     }
 
     [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime reflection requires members that trimming may remove. Use statically registered metadata instead.")]
     internal CachedParameters(ParameterInfo[] parameterInfos, CachedTypes cachedTypes)
     {
-        _parameterInfos = parameterInfos;
-        _cachedTypes = cachedTypes;
-        _built = BuildAll();
+        _built = BuildAll(parameterInfos, cachedTypes);
     }
 
     [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime reflection requires members that trimming may remove. Use statically registered metadata instead.")]
-    private CachedParametersCache BuildAll()
+    private static CachedParametersCache BuildAll(ParameterInfo[] paramInfos, CachedTypes typesCache)
     {
-        ParameterInfo[] paramInfos = _parameterInfos;
         int len = paramInfos.Length;
 
         if (len == 0)
@@ -65,7 +57,7 @@ public sealed class CachedParameters : ICachedParameters
         for (var i = 0; i < len; i++)
         {
             ParameterInfo pi = paramInfos[i];
-            CachedType ct = _cachedTypes.GetCachedType(pi.ParameterType);
+            CachedType ct = typesCache.GetCachedType(pi.ParameterType);
             cachedParams[i] = new CachedParameter(pi, ct);
             cachedTypes[i] = ct;
             types[i] = ct.Type!; // cachedTypes guarantees non-null Type

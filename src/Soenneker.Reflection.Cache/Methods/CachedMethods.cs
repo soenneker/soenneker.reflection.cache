@@ -4,6 +4,7 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
 
 namespace Soenneker.Reflection.Cache.Methods;
@@ -11,60 +12,44 @@ namespace Soenneker.Reflection.Cache.Methods;
 /// <inheritdoc cref="ICachedMethods"/>
 public sealed class CachedMethods : ICachedMethods
 {
-    private readonly CachedType _cachedType;
-    private readonly CachedTypes _cachedTypes;
-
     private readonly CachedMethodsCache _built;
-
-    private readonly bool _threadSafe;
 
     [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime reflection requires members that trimming may remove. Use statically registered metadata instead.")]
     public CachedMethods(CachedType cachedType, CachedTypes cachedTypes, bool threadSafe = true)
     {
-        _cachedType = cachedType ?? throw new ArgumentNullException(nameof(cachedType));
-        _cachedTypes = cachedTypes ?? throw new ArgumentNullException(nameof(cachedTypes));
-        _threadSafe = threadSafe;
+        ArgumentNullException.ThrowIfNull(cachedType);
+        ArgumentNullException.ThrowIfNull(cachedTypes);
 
-        _built = BuildAll();
+        _built = BuildAll(cachedType, cachedTypes, threadSafe);
     }
 
     [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime reflection requires members that trimming may remove. Use statically registered metadata instead.")]
-    private CachedMethodsCache BuildAll()
+    private static CachedMethodsCache BuildAll(CachedType cachedType, CachedTypes cachedTypes, bool threadSafe)
     {
         // Single reflection hit
-        MethodInfo[] methodInfos = _cachedType.Type!.GetMethods(_cachedTypes.Options.MethodFlags);
+        MethodInfo[] methodInfos = cachedType.Type!.GetMethods(cachedTypes.Options.MethodFlags);
         int count = methodInfos.Length;
 
         var methods = new CachedMethod[count];
-        var names = new string[count];
         var countsByName = new Dictionary<string, int>(StringComparer.Ordinal);
-
-        for (var i = 0; i < count; i++)
+        for (int i = 0; i < count; i++)
         {
-            var cm = new CachedMethod(methodInfos[i], _cachedTypes, _threadSafe);
-            methods[i] = cm;
-
-            string name = cm.Name!;
-            names[i] = name;
-            countsByName[name] = countsByName.TryGetValue(name, out int c) ? c + 1 : 1;
+            var method = new CachedMethod(methodInfos[i], cachedTypes, threadSafe);
+            methods[i] = method;
+            CollectionsMarshal.GetValueRefOrAddDefault(countsByName, method.Name!, out _)++;
         }
 
-        // Build arrays directly (avoid List<> allocations + ToArray copies)
         var byName = new Dictionary<string, CachedMethod[]>(countsByName.Count, StringComparer.Ordinal);
-        var fill = new Dictionary<string, int>(countsByName.Count, StringComparer.Ordinal);
+        foreach ((string name, int size) in countsByName)
+            byName.Add(name, new CachedMethod[size]);
 
-        foreach (KeyValuePair<string, int> kvp in countsByName)
+        // Reuse each count as a reverse cursor to preserve reflection order within overload groups.
+        for (int i = count - 1; i >= 0; i--)
         {
-            byName[kvp.Key] = new CachedMethod[kvp.Value];
-            fill[kvp.Key] = 0;
-        }
-
-        for (var i = 0; i < count; i++)
-        {
-            string name = names[i];
-            int idx = fill[name];
-            byName[name][idx] = methods[i];
-            fill[name] = idx + 1;
+            CachedMethod method = methods[i];
+            string name = method.Name!;
+            ref int remaining = ref CollectionsMarshal.GetValueRefOrNullRef(countsByName, name);
+            byName[name][--remaining] = method;
         }
 
         FrozenDictionary<string, CachedMethod[]> methodsByName = byName.ToFrozenDictionary(StringComparer.Ordinal);

@@ -11,27 +11,22 @@ namespace Soenneker.Reflection.Cache.Fields;
 /// <inheritdoc cref="ICachedFields"/>
 public sealed class CachedFields : ICachedFields
 {
-    private readonly CachedType _cachedType;
-    private readonly CachedTypes _cachedTypes;
-    private readonly bool _threadSafe;
-
     private readonly CachedFieldsCache _built;
 
     [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime reflection requires members that trimming may remove. Use statically registered metadata instead.")]
     public CachedFields(CachedType cachedType, CachedTypes cachedTypes, bool threadSafe = true)
     {
-        _cachedType = cachedType ?? throw new ArgumentNullException(nameof(cachedType));
-        _cachedTypes = cachedTypes ?? throw new ArgumentNullException(nameof(cachedTypes));
-        _threadSafe = threadSafe;
+        ArgumentNullException.ThrowIfNull(cachedType);
+        ArgumentNullException.ThrowIfNull(cachedTypes);
 
-        _built = BuildAll();
+        _built = BuildAll(cachedType, cachedTypes, threadSafe);
     }
 
     [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime reflection requires members that trimming may remove. Use statically registered metadata instead.")]
-    private CachedFieldsCache BuildAll()
+    private static CachedFieldsCache BuildAll(CachedType cachedType, CachedTypes cachedTypes, bool threadSafe)
     {
         // One reflection hit + one allocation of FieldInfo[]
-        FieldInfo[] fields = _cachedType.Type!.GetFields(_cachedTypes.Options.FieldFlags);
+        FieldInfo[] fields = cachedType.Type!.GetFields(cachedTypes.Options.FieldFlags);
         int len = fields.Length;
 
         var cached = new CachedField[len];
@@ -40,7 +35,7 @@ public sealed class CachedFields : ICachedFields
         for (var i = 0; i < len; i++)
         {
             FieldInfo fi = fields[i];
-            var cf = new CachedField(fi, _cachedTypes, _threadSafe);
+            var cf = new CachedField(fi, cachedTypes, threadSafe);
             cached[i] = cf;
             dict[fi.Name] = cf; // field names are unique per type for given BindingFlags
         }

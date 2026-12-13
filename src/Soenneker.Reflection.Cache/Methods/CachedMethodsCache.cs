@@ -3,7 +3,7 @@ using System.Reflection;
 
 namespace Soenneker.Reflection.Cache.Methods;
 
-internal sealed class CachedMethodsCache
+internal readonly struct CachedMethodsCache
 {
     public readonly CachedMethod[] Methods;
     public readonly FrozenDictionary<string, CachedMethod[]> MethodsByName;

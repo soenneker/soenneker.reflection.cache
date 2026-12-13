@@ -4,7 +4,7 @@ using Soenneker.Reflection.Cache.Types;
 
 namespace Soenneker.Reflection.Cache.Parameters;
 
-internal sealed class CachedParametersCache
+internal readonly struct CachedParametersCache
 {
     public readonly CachedParameter[] CachedParams;
     public readonly ParameterInfo[] ParamInfos;
