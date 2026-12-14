@@ -46,10 +46,10 @@
     <ItemGroup>
         <PackageReference Condition="'$(TargetFramework)' != 'net11.0'" Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.1" />
         <PackageReference Include="Soenneker.Atomics.ValueLazys" Version="11.0.51" />
-        <PackageReference Include="Soenneker.Atomics.ValueNullableLazys" Version="11.0.51" />
-        <PackageReference Include="Soenneker.Extensions.MethodInfo" Version="11.0.391" />
+        <PackageReference Include="Soenneker.Atomics.ValueNullableLazys" Version="11.0.52" />
+        <PackageReference Include="Soenneker.Extensions.MethodInfo" Version="11.0.392" />
         <PackageReference Include="Soenneker.Extensions.Spans.Readonly.ParameterInfos" Version="11.0.40" />
-        <PackageReference Include="Soenneker.Extensions.Spans.Readonly.Types" Version="11.0.42" />
+        <PackageReference Include="Soenneker.Extensions.Spans.Readonly.Types" Version="11.0.43" />
         <PackageReference Include="Soenneker.Utils.LazyBools" Version="11.0.38" />
     </ItemGroup>
 </Project>
