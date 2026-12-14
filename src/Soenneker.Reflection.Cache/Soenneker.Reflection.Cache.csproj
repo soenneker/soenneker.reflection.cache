@@ -50,6 +50,6 @@
         <PackageReference Include="Soenneker.Extensions.MethodInfo" Version="11.0.391" />
         <PackageReference Include="Soenneker.Extensions.Spans.Readonly.ParameterInfos" Version="11.0.39" />
         <PackageReference Include="Soenneker.Extensions.Spans.Readonly.Types" Version="11.0.42" />
-        <PackageReference Include="Soenneker.Utils.LazyBools" Version="11.0.37" />
+        <PackageReference Include="Soenneker.Utils.LazyBools" Version="11.0.38" />
     </ItemGroup>
 </Project>
