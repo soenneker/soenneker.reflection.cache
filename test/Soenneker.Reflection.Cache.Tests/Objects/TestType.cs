@@ -18,15 +18,13 @@ public class TestType : ITestType
     public string PublicProperty1 { get; set; }
 
     [DataMember]
-    public string PublicProperty2 { get; set; } = string.Empty;
+    public string PublicProperty2 { get; set; }
 
     private int? PrivateProperty1 { get; set; }
 
     private double? PrivateProperty2 { get; set; }
 
     public event EventHandler? MyEvent;
-
-    internal void RaiseMyEvent() => MyEvent?.Invoke(this, System.EventArgs.Empty);
 
     protected internal int ProtectedInternalProperty { get; set; }
 
