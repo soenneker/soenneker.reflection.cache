@@ -14,7 +14,7 @@
         <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
         <PackageReference Include="Soenneker.Tests.Attributes.Local" Version="11.0.227" />
         <PackageReference Include="Soenneker.Tests.Benchmark" Version="11.0.303" />
-        <PackageReference Include="TUnit" Version="1.95.3" />
+        <PackageReference Include="TUnit" Version="1.95.4" />
         <PackageReference Include="Serilog.Sinks.XUnit.Injectable" Version="11.0.329" />
     </ItemGroup>
 
