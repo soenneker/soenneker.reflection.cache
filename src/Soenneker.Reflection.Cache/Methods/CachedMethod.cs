@@ -34,10 +34,7 @@ public sealed class CachedMethod : ICachedMethod
 
     // Arity-specialized invokers avoid params object[] allocations for common cases (1..4 args).
     private static readonly object _unsupportedInvoker = new();
-    private ValueLazy<object> _invoker1;
-    private ValueLazy<object> _invoker2;
-    private ValueLazy<object> _invoker3;
-    private ValueLazy<object> _invoker4;
+    private ValueLazy<object> _specializedInvoker;
     private ValueAtomicLock _initializationLock;
 
     // Thread-static exact-length arrays for fallback invocations (reflection requires exact parameter count).
@@ -77,36 +74,38 @@ public sealed class CachedMethod : ICachedMethod
     private Func<object?, object?[]?, object?> GetInvoker() =>
         _invoker.GetOrCreate(_threadSafe, ref _initializationLock, MethodInfo!, static methodInfo => BuildSafeInvoker(methodInfo));
 
+    // A member has one fixed parameter count. Other arities still use the general fallback.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Func<object?, object?, object?>? GetInvoker1()
-    {
-        object value = _invoker1.GetOrCreate(_threadSafe, ref _initializationLock, MethodInfo!,
-            static methodInfo => BuildSafeInvoker1(methodInfo) ?? _unsupportedInvoker);
-        return ReferenceEquals(value, _unsupportedInvoker) ? null : (Func<object?, object?, object?>)value;
-    }
+    private object GetSpecializedInvoker() =>
+        _specializedInvoker.TryGetValue(out object? invoker) ? invoker : InitializeSpecializedInvoker();
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Func<object?, object?, object?, object?>? GetInvoker2()
-    {
-        object value = _invoker2.GetOrCreate(_threadSafe, ref _initializationLock, MethodInfo!,
-            static methodInfo => BuildSafeInvoker2(methodInfo) ?? _unsupportedInvoker);
-        return ReferenceEquals(value, _unsupportedInvoker) ? null : (Func<object?, object?, object?, object?>)value;
-    }
+    private object InitializeSpecializedInvoker() =>
+        _specializedInvoker.GetOrCreate(_threadSafe, ref _initializationLock, MethodInfo!, static member => BuildSpecializedInvoker(member));
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Func<object?, object?, object?, object?, object?>? GetInvoker3()
+    private static object BuildSpecializedInvoker(MethodInfo member)
     {
-        object value = _invoker3.GetOrCreate(_threadSafe, ref _initializationLock, MethodInfo!,
-            static methodInfo => BuildSafeInvoker3(methodInfo) ?? _unsupportedInvoker);
-        return ReferenceEquals(value, _unsupportedInvoker) ? null : (Func<object?, object?, object?, object?, object?>)value;
-    }
+        try
+        {
+            ParameterInfo[] parameters = member.GetParameters();
+            if (parameters.Length is < 1 or > 4)
+                return _unsupportedInvoker;
+            foreach (ParameterInfo parameter in parameters)
+                if (IsByRefLikeOrByRef(parameter.ParameterType))
+                    return _unsupportedInvoker;
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Func<object?, object?, object?, object?, object?, object?>? GetInvoker4()
-    {
-        object value = _invoker4.GetOrCreate(_threadSafe, ref _initializationLock, MethodInfo!,
-            static methodInfo => BuildSafeInvoker4(methodInfo) ?? _unsupportedInvoker);
-        return ReferenceEquals(value, _unsupportedInvoker) ? null : (Func<object?, object?, object?, object?, object?, object?>)value;
+            return parameters.Length switch
+            {
+                1 => BuildSafeInvoker1(member, parameters),
+                2 => BuildSafeInvoker2(member, parameters),
+                3 => BuildSafeInvoker3(member, parameters),
+                4 => BuildSafeInvoker4(member, parameters),
+                _ => _unsupportedInvoker
+            };
+        }
+        catch
+        {
+            return _unsupportedInvoker;
+        }
     }
 
     [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime reflection requires members that trimming may remove. Use statically registered metadata instead.")]
@@ -519,9 +518,9 @@ public sealed class CachedMethod : ICachedMethod
         if (MethodInfo is null)
             return null;
 
-        Func<object?, object?, object?>? f = GetInvoker1();
-        if (f is not null)
-            return f(instance, arg0);
+        object invoker = GetSpecializedInvoker();
+        if (invoker.GetType() == typeof(Func<object?, object?, object?>))
+            return ((Func<object?, object?, object?>)invoker)(instance, arg0);
 
         return InvokeThreadStatic(GetInvoker(), instance, arg0);
     }
@@ -532,9 +531,9 @@ public sealed class CachedMethod : ICachedMethod
         if (MethodInfo is null)
             return null;
 
-        Func<object?, object?, object?, object?>? f = GetInvoker2();
-        if (f is not null)
-            return f(instance, arg0, arg1);
+        object invoker = GetSpecializedInvoker();
+        if (invoker.GetType() == typeof(Func<object?, object?, object?, object?>))
+            return ((Func<object?, object?, object?, object?>)invoker)(instance, arg0, arg1);
 
         return InvokeThreadStatic(GetInvoker(), instance, arg0, arg1);
     }
@@ -545,9 +544,9 @@ public sealed class CachedMethod : ICachedMethod
         if (MethodInfo is null)
             return null;
 
-        Func<object?, object?, object?, object?, object?>? f = GetInvoker3();
-        if (f is not null)
-            return f(instance, arg0, arg1, arg2);
+        object invoker = GetSpecializedInvoker();
+        if (invoker.GetType() == typeof(Func<object?, object?, object?, object?, object?>))
+            return ((Func<object?, object?, object?, object?, object?>)invoker)(instance, arg0, arg1, arg2);
 
         return InvokeThreadStatic(GetInvoker(), instance, arg0, arg1, arg2);
     }
@@ -558,9 +557,9 @@ public sealed class CachedMethod : ICachedMethod
         if (MethodInfo is null)
             return null;
 
-        Func<object?, object?, object?, object?, object?, object?>? f = GetInvoker4();
-        if (f is not null)
-            return f(instance, arg0, arg1, arg2, arg3);
+        object invoker = GetSpecializedInvoker();
+        if (invoker.GetType() == typeof(Func<object?, object?, object?, object?, object?, object?>))
+            return ((Func<object?, object?, object?, object?, object?, object?>)invoker)(instance, arg0, arg1, arg2, arg3);
 
         return InvokeThreadStatic(GetInvoker(), instance, arg0, arg1, arg2, arg3);
     }
@@ -591,18 +590,8 @@ public sealed class CachedMethod : ICachedMethod
         ParameterInfo[] parmsProbe = mi.GetParameters();
         for (var i = 0; i < parmsProbe.Length; i++)
         {
-            Type pt = parmsProbe[i].ParameterType;
-            if (pt.IsByRef)
-            {
+            if (IsByRefLikeOrByRef(parmsProbe[i].ParameterType))
                 return (instance, args) => mi.Invoke(instance, args ?? Array.Empty<object?>());
-            }
-
-            // .NET doesn't expose IsByRefLike directly pre .NET 7 on Type, but common cases are Span/ReadOnlySpan
-            if (pt.FullName is not null && (pt.FullName.StartsWith("System.Span`1", StringComparison.Ordinal) ||
-                                            pt.FullName.StartsWith("System.ReadOnlySpan`1", StringComparison.Ordinal)))
-            {
-                return (instance, args) => mi.Invoke(instance, args ?? Array.Empty<object?>());
-            }
         }
 
         // Build: (object? instance, object?[]? args) => (object?) <call>
@@ -646,142 +635,82 @@ public sealed class CachedMethod : ICachedMethod
         }
     }
 
-    private static bool IsByRefLikeOrByRef(Type t)
-    {
-        if (t.IsByRef)
-            return true;
+    private static bool IsByRefLikeOrByRef(Type type) => type.IsByRef || type.IsByRefLike;
 
-        string? fullName = t.FullName;
-        return fullName is not null && (fullName.StartsWith("System.Span`1", StringComparison.Ordinal) ||
-                                        fullName.StartsWith("System.ReadOnlySpan`1", StringComparison.Ordinal));
+    private static Func<object?, object?, object?> BuildSafeInvoker1(MethodInfo mi, ParameterInfo[] ps)
+    {
+        ParameterExpression instParam = Expression.Parameter(typeof(object), "instance");
+        ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
+
+        Expression? instanceExpr = mi.IsStatic ? null : Expression.Convert(instParam, mi.DeclaringType!);
+        UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
+        Expression call = Expression.Call(instanceExpr, mi, arg0);
+
+        Expression body = mi.ReturnType == typeof(void)
+            ? Expression.Block(call, Expression.Constant(null, typeof(object)))
+            : Expression.Convert(call, typeof(object));
+
+        return Expression.Lambda<Func<object?, object?, object?>>(body, instParam, a0).Compile();
     }
 
-    private static bool CanUseFastInvoker(MethodInfo mi, out ParameterInfo[] parameters)
+    private static Func<object?, object?, object?, object?> BuildSafeInvoker2(MethodInfo mi, ParameterInfo[] ps)
     {
-        parameters = mi.GetParameters();
-        for (var i = 0; i < parameters.Length; i++)
-        {
-            if (IsByRefLikeOrByRef(parameters[i].ParameterType))
-                return false;
-        }
+        ParameterExpression instParam = Expression.Parameter(typeof(object), "instance");
+        ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
+        ParameterExpression a1 = Expression.Parameter(typeof(object), "a1");
 
-        return true;
+        Expression? instanceExpr = mi.IsStatic ? null : Expression.Convert(instParam, mi.DeclaringType!);
+        UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
+        UnaryExpression arg1 = Expression.Convert(a1, ps[1].ParameterType);
+        Expression call = Expression.Call(instanceExpr, mi, arg0, arg1);
+
+        Expression body = mi.ReturnType == typeof(void)
+            ? Expression.Block(call, Expression.Constant(null, typeof(object)))
+            : Expression.Convert(call, typeof(object));
+
+        return Expression.Lambda<Func<object?, object?, object?, object?>>(body, instParam, a0, a1).Compile();
     }
 
-    private static Func<object?, object?, object?>? BuildSafeInvoker1(MethodInfo mi)
+    private static Func<object?, object?, object?, object?, object?> BuildSafeInvoker3(MethodInfo mi, ParameterInfo[] ps)
     {
-        try
-        {
-            if (!CanUseFastInvoker(mi, out ParameterInfo[] ps) || ps.Length != 1)
-                return null;
+        ParameterExpression instParam = Expression.Parameter(typeof(object), "instance");
+        ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
+        ParameterExpression a1 = Expression.Parameter(typeof(object), "a1");
+        ParameterExpression a2 = Expression.Parameter(typeof(object), "a2");
 
-            ParameterExpression instParam = Expression.Parameter(typeof(object), "instance");
-            ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
+        Expression? instanceExpr = mi.IsStatic ? null : Expression.Convert(instParam, mi.DeclaringType!);
+        UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
+        UnaryExpression arg1 = Expression.Convert(a1, ps[1].ParameterType);
+        UnaryExpression arg2 = Expression.Convert(a2, ps[2].ParameterType);
+        Expression call = Expression.Call(instanceExpr, mi, arg0, arg1, arg2);
 
-            Expression? instanceExpr = mi.IsStatic ? null : Expression.Convert(instParam, mi.DeclaringType!);
-            UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
-            Expression call = Expression.Call(instanceExpr, mi, arg0);
+        Expression body = mi.ReturnType == typeof(void)
+            ? Expression.Block(call, Expression.Constant(null, typeof(object)))
+            : Expression.Convert(call, typeof(object));
 
-            Expression body = mi.ReturnType == typeof(void)
-                ? Expression.Block(call, Expression.Constant(null, typeof(object)))
-                : Expression.Convert(call, typeof(object));
-
-            return Expression.Lambda<Func<object?, object?, object?>>(body, instParam, a0).Compile();
-        }
-        catch
-        {
-            return null;
-        }
+        return Expression.Lambda<Func<object?, object?, object?, object?, object?>>(body, instParam, a0, a1, a2).Compile();
     }
 
-    private static Func<object?, object?, object?, object?>? BuildSafeInvoker2(MethodInfo mi)
+    private static Func<object?, object?, object?, object?, object?, object?> BuildSafeInvoker4(MethodInfo mi, ParameterInfo[] ps)
     {
-        try
-        {
-            if (!CanUseFastInvoker(mi, out ParameterInfo[] ps) || ps.Length != 2)
-                return null;
+        ParameterExpression instParam = Expression.Parameter(typeof(object), "instance");
+        ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
+        ParameterExpression a1 = Expression.Parameter(typeof(object), "a1");
+        ParameterExpression a2 = Expression.Parameter(typeof(object), "a2");
+        ParameterExpression a3 = Expression.Parameter(typeof(object), "a3");
 
-            ParameterExpression instParam = Expression.Parameter(typeof(object), "instance");
-            ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
-            ParameterExpression a1 = Expression.Parameter(typeof(object), "a1");
+        Expression? instanceExpr = mi.IsStatic ? null : Expression.Convert(instParam, mi.DeclaringType!);
+        UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
+        UnaryExpression arg1 = Expression.Convert(a1, ps[1].ParameterType);
+        UnaryExpression arg2 = Expression.Convert(a2, ps[2].ParameterType);
+        UnaryExpression arg3 = Expression.Convert(a3, ps[3].ParameterType);
+        Expression call = Expression.Call(instanceExpr, mi, arg0, arg1, arg2, arg3);
 
-            Expression? instanceExpr = mi.IsStatic ? null : Expression.Convert(instParam, mi.DeclaringType!);
-            UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
-            UnaryExpression arg1 = Expression.Convert(a1, ps[1].ParameterType);
-            Expression call = Expression.Call(instanceExpr, mi, arg0, arg1);
+        Expression body = mi.ReturnType == typeof(void)
+            ? Expression.Block(call, Expression.Constant(null, typeof(object)))
+            : Expression.Convert(call, typeof(object));
 
-            Expression body = mi.ReturnType == typeof(void)
-                ? Expression.Block(call, Expression.Constant(null, typeof(object)))
-                : Expression.Convert(call, typeof(object));
-
-            return Expression.Lambda<Func<object?, object?, object?, object?>>(body, instParam, a0, a1).Compile();
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static Func<object?, object?, object?, object?, object?>? BuildSafeInvoker3(MethodInfo mi)
-    {
-        try
-        {
-            if (!CanUseFastInvoker(mi, out ParameterInfo[] ps) || ps.Length != 3)
-                return null;
-
-            ParameterExpression instParam = Expression.Parameter(typeof(object), "instance");
-            ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
-            ParameterExpression a1 = Expression.Parameter(typeof(object), "a1");
-            ParameterExpression a2 = Expression.Parameter(typeof(object), "a2");
-
-            Expression? instanceExpr = mi.IsStatic ? null : Expression.Convert(instParam, mi.DeclaringType!);
-            UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
-            UnaryExpression arg1 = Expression.Convert(a1, ps[1].ParameterType);
-            UnaryExpression arg2 = Expression.Convert(a2, ps[2].ParameterType);
-            Expression call = Expression.Call(instanceExpr, mi, arg0, arg1, arg2);
-
-            Expression body = mi.ReturnType == typeof(void)
-                ? Expression.Block(call, Expression.Constant(null, typeof(object)))
-                : Expression.Convert(call, typeof(object));
-
-            return Expression.Lambda<Func<object?, object?, object?, object?, object?>>(body, instParam, a0, a1, a2).Compile();
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static Func<object?, object?, object?, object?, object?, object?>? BuildSafeInvoker4(MethodInfo mi)
-    {
-        try
-        {
-            if (!CanUseFastInvoker(mi, out ParameterInfo[] ps) || ps.Length != 4)
-                return null;
-
-            ParameterExpression instParam = Expression.Parameter(typeof(object), "instance");
-            ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
-            ParameterExpression a1 = Expression.Parameter(typeof(object), "a1");
-            ParameterExpression a2 = Expression.Parameter(typeof(object), "a2");
-            ParameterExpression a3 = Expression.Parameter(typeof(object), "a3");
-
-            Expression? instanceExpr = mi.IsStatic ? null : Expression.Convert(instParam, mi.DeclaringType!);
-            UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
-            UnaryExpression arg1 = Expression.Convert(a1, ps[1].ParameterType);
-            UnaryExpression arg2 = Expression.Convert(a2, ps[2].ParameterType);
-            UnaryExpression arg3 = Expression.Convert(a3, ps[3].ParameterType);
-            Expression call = Expression.Call(instanceExpr, mi, arg0, arg1, arg2, arg3);
-
-            Expression body = mi.ReturnType == typeof(void)
-                ? Expression.Block(call, Expression.Constant(null, typeof(object)))
-                : Expression.Convert(call, typeof(object));
-
-            return Expression.Lambda<Func<object?, object?, object?, object?, object?, object?>>(body, instParam, a0, a1, a2, a3).Compile();
-        }
-        catch
-        {
-            return null;
-        }
+        return Expression.Lambda<Func<object?, object?, object?, object?, object?, object?>>(body, instParam, a0, a1, a2, a3).Compile();
     }
 
 }

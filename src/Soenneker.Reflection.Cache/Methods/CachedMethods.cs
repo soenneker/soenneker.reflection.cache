@@ -30,26 +30,34 @@ public sealed class CachedMethods : ICachedMethods
         MethodInfo[] methodInfos = cachedType.Type!.GetMethods(cachedTypes.Options.MethodFlags);
         int count = methodInfos.Length;
 
+        if (count == 0)
+            return new CachedMethodsCache([], FrozenDictionary<string, CachedMethod[]>.Empty, methodInfos);
+
         var methods = new CachedMethod[count];
-        var countsByName = new Dictionary<string, int>(StringComparer.Ordinal);
+        // Link each overload to the preceding method with the same name.
+        Span<int> previous = count <= 512 ? stackalloc int[count] : new int[count];
+        var groups = new Dictionary<string, (int Last, int Size)>(Math.Min(count, 128), StringComparer.Ordinal);
         for (int i = 0; i < count; i++)
         {
             var method = new CachedMethod(methodInfos[i], cachedTypes, threadSafe);
             methods[i] = method;
-            CollectionsMarshal.GetValueRefOrAddDefault(countsByName, method.Name!, out _)++;
+            ref (int Last, int Size) group = ref CollectionsMarshal.GetValueRefOrAddDefault(groups, method.Name!, out _);
+            previous[i] = group.Last;
+            group.Last = i;
+            group.Size++;
         }
 
-        var byName = new Dictionary<string, CachedMethod[]>(countsByName.Count, StringComparer.Ordinal);
-        foreach ((string name, int size) in countsByName)
-            byName.Add(name, new CachedMethod[size]);
-
-        // Reuse each count as a reverse cursor to preserve reflection order within overload groups.
-        for (int i = count - 1; i >= 0; i--)
+        var byName = new Dictionary<string, CachedMethod[]>(groups.Count, StringComparer.Ordinal);
+        foreach (var pair in groups)
         {
-            CachedMethod method = methods[i];
-            string name = method.Name!;
-            ref int remaining = ref CollectionsMarshal.GetValueRefOrNullRef(countsByName, name);
-            byName[name][--remaining] = method;
+            (int index, int size) = pair.Value;
+            var overloads = new CachedMethod[size];
+            for (int i = size - 1; i >= 0; i--)
+            {
+                overloads[i] = methods[index];
+                index = previous[index];
+            }
+            byName.Add(pair.Key, overloads);
         }
 
         FrozenDictionary<string, CachedMethod[]> methodsByName = byName.ToFrozenDictionary(StringComparer.Ordinal);

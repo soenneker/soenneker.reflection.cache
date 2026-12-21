@@ -24,10 +24,7 @@ public sealed partial class CachedConstructor : ICachedConstructor
 
     // Arity-specialized invokers avoid params object[] allocations for common cases (1..4 args).
     private static readonly object _unsupportedInvoker = new();
-    private ValueLazy<object> _invoke1;
-    private ValueLazy<object> _invoke2;
-    private ValueLazy<object> _invoke3;
-    private ValueLazy<object> _invoke4;
+    private ValueLazy<object> _specializedInvoker;
     private ValueAtomicLock _initializationLock;
 
     // Thread-static exact-length arrays for fallback Invoke paths (reflection requires exact parameter count).
@@ -59,36 +56,38 @@ public sealed partial class CachedConstructor : ICachedConstructor
         _attributes.GetOrCreate(_threadSafe, ref _initializationLock, this,
             static self => new CachedCustomAttributes(self, self._cachedTypes, self._threadSafe));
 
+    // A member has one fixed parameter count. Other arities still use the general fallback.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Func<object?, object?>? GetInvoker1()
-    {
-        object value = _invoke1.GetOrCreate(_threadSafe, ref _initializationLock, ConstructorInfo!,
-            static constructorInfo => BuildCtorInvoker1(constructorInfo) ?? _unsupportedInvoker);
-        return ReferenceEquals(value, _unsupportedInvoker) ? null : (Func<object?, object?>)value;
-    }
+    private object GetSpecializedInvoker() =>
+        _specializedInvoker.TryGetValue(out object? invoker) ? invoker : InitializeSpecializedInvoker();
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Func<object?, object?, object?>? GetInvoker2()
-    {
-        object value = _invoke2.GetOrCreate(_threadSafe, ref _initializationLock, ConstructorInfo!,
-            static constructorInfo => BuildCtorInvoker2(constructorInfo) ?? _unsupportedInvoker);
-        return ReferenceEquals(value, _unsupportedInvoker) ? null : (Func<object?, object?, object?>)value;
-    }
+    private object InitializeSpecializedInvoker() =>
+        _specializedInvoker.GetOrCreate(_threadSafe, ref _initializationLock, ConstructorInfo!, static member => BuildSpecializedInvoker(member));
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Func<object?, object?, object?, object?>? GetInvoker3()
+    private static object BuildSpecializedInvoker(ConstructorInfo member)
     {
-        object value = _invoke3.GetOrCreate(_threadSafe, ref _initializationLock, ConstructorInfo!,
-            static constructorInfo => BuildCtorInvoker3(constructorInfo) ?? _unsupportedInvoker);
-        return ReferenceEquals(value, _unsupportedInvoker) ? null : (Func<object?, object?, object?, object?>)value;
-    }
+        try
+        {
+            ParameterInfo[] parameters = member.GetParameters();
+            if (parameters.Length is < 1 or > 4)
+                return _unsupportedInvoker;
+            foreach (ParameterInfo parameter in parameters)
+                if (IsByRefLikeOrByRef(parameter.ParameterType))
+                    return _unsupportedInvoker;
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Func<object?, object?, object?, object?, object?>? GetInvoker4()
-    {
-        object value = _invoke4.GetOrCreate(_threadSafe, ref _initializationLock, ConstructorInfo!,
-            static constructorInfo => BuildCtorInvoker4(constructorInfo) ?? _unsupportedInvoker);
-        return ReferenceEquals(value, _unsupportedInvoker) ? null : (Func<object?, object?, object?, object?, object?>)value;
+            return parameters.Length switch
+            {
+                1 => BuildCtorInvoker1(member, parameters),
+                2 => BuildCtorInvoker2(member, parameters),
+                3 => BuildCtorInvoker3(member, parameters),
+                4 => BuildCtorInvoker4(member, parameters),
+                _ => _unsupportedInvoker
+            };
+        }
+        catch
+        {
+            return _unsupportedInvoker;
+        }
     }
 
     [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime reflection requires members that trimming may remove. Use statically registered metadata instead.")]
@@ -254,9 +253,9 @@ public sealed partial class CachedConstructor : ICachedConstructor
         if (ConstructorInfo is null)
             return null;
 
-        Func<object?, object?>? f = GetInvoker1();
-        if (f is not null)
-            return f(arg0);
+        object invoker = GetSpecializedInvoker();
+        if (invoker.GetType() == typeof(Func<object?, object?>))
+            return ((Func<object?, object?>)invoker)(arg0);
 
         return InvokeThreadStatic(ConstructorInfo, arg0);
     }
@@ -267,9 +266,9 @@ public sealed partial class CachedConstructor : ICachedConstructor
         if (ConstructorInfo is null)
             return null;
 
-        Func<object?, object?, object?>? f = GetInvoker2();
-        if (f is not null)
-            return f(arg0, arg1);
+        object invoker = GetSpecializedInvoker();
+        if (invoker.GetType() == typeof(Func<object?, object?, object?>))
+            return ((Func<object?, object?, object?>)invoker)(arg0, arg1);
 
         return InvokeThreadStatic(ConstructorInfo, arg0, arg1);
     }
@@ -280,9 +279,9 @@ public sealed partial class CachedConstructor : ICachedConstructor
         if (ConstructorInfo is null)
             return null;
 
-        Func<object?, object?, object?, object?>? f = GetInvoker3();
-        if (f is not null)
-            return f(arg0, arg1, arg2);
+        object invoker = GetSpecializedInvoker();
+        if (invoker.GetType() == typeof(Func<object?, object?, object?, object?>))
+            return ((Func<object?, object?, object?, object?>)invoker)(arg0, arg1, arg2);
 
         return InvokeThreadStatic(ConstructorInfo, arg0, arg1, arg2);
     }
@@ -293,9 +292,9 @@ public sealed partial class CachedConstructor : ICachedConstructor
         if (ConstructorInfo is null)
             return null;
 
-        Func<object?, object?, object?, object?, object?>? f = GetInvoker4();
-        if (f is not null)
-            return f(arg0, arg1, arg2, arg3);
+        object invoker = GetSpecializedInvoker();
+        if (invoker.GetType() == typeof(Func<object?, object?, object?, object?, object?>))
+            return ((Func<object?, object?, object?, object?, object?>)invoker)(arg0, arg1, arg2, arg3);
 
         return InvokeThreadStatic(ConstructorInfo, arg0, arg1, arg2, arg3);
     }
@@ -320,108 +319,53 @@ public sealed partial class CachedConstructor : ICachedConstructor
 
     // ---------- invoker builders ----------
 
-    private static bool IsByRefLikeOrByRef(Type t)
-    {
-        if (t.IsByRef)
-            return true;
+    private static bool IsByRefLikeOrByRef(Type type) => type.IsByRef || type.IsByRefLike;
 
-        // Keep it conservative; span-like can't be boxed and expression compilation will fail.
-        string? fullName = t.FullName;
-        return fullName is not null && (fullName.StartsWith("System.Span`1", StringComparison.Ordinal) ||
-                                        fullName.StartsWith("System.ReadOnlySpan`1", StringComparison.Ordinal));
+    private static Func<object?, object?> BuildCtorInvoker1(ConstructorInfo ctor, ParameterInfo[] ps)
+    {
+        ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
+        UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
+        NewExpression newExpr = Expression.New(ctor, arg0);
+        Expression body = Expression.Convert(newExpr, typeof(object));
+        return Expression.Lambda<Func<object?, object?>>(body, a0).Compile();
     }
 
-    private static Func<object?, object?>? BuildCtorInvoker1(ConstructorInfo ctor)
+    private static Func<object?, object?, object?> BuildCtorInvoker2(ConstructorInfo ctor, ParameterInfo[] ps)
     {
-        try
-        {
-            ParameterInfo[] ps = ctor.GetParameters();
-            if (ps.Length != 1 || IsByRefLikeOrByRef(ps[0].ParameterType))
-                return null;
-
-            ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
-            UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
-            NewExpression newExpr = Expression.New(ctor, arg0);
-            Expression body = Expression.Convert(newExpr, typeof(object));
-            return Expression.Lambda<Func<object?, object?>>(body, a0).Compile();
-        }
-        catch
-        {
-            return null;
-        }
+        ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
+        ParameterExpression a1 = Expression.Parameter(typeof(object), "a1");
+        UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
+        UnaryExpression arg1 = Expression.Convert(a1, ps[1].ParameterType);
+        NewExpression newExpr = Expression.New(ctor, arg0, arg1);
+        Expression body = Expression.Convert(newExpr, typeof(object));
+        return Expression.Lambda<Func<object?, object?, object?>>(body, a0, a1).Compile();
     }
 
-    private static Func<object?, object?, object?>? BuildCtorInvoker2(ConstructorInfo ctor)
+    private static Func<object?, object?, object?, object?> BuildCtorInvoker3(ConstructorInfo ctor, ParameterInfo[] ps)
     {
-        try
-        {
-            ParameterInfo[] ps = ctor.GetParameters();
-            if (ps.Length != 2 || IsByRefLikeOrByRef(ps[0].ParameterType) || IsByRefLikeOrByRef(ps[1].ParameterType))
-                return null;
-
-            ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
-            ParameterExpression a1 = Expression.Parameter(typeof(object), "a1");
-            UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
-            UnaryExpression arg1 = Expression.Convert(a1, ps[1].ParameterType);
-            NewExpression newExpr = Expression.New(ctor, arg0, arg1);
-            Expression body = Expression.Convert(newExpr, typeof(object));
-            return Expression.Lambda<Func<object?, object?, object?>>(body, a0, a1).Compile();
-        }
-        catch
-        {
-            return null;
-        }
+        ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
+        ParameterExpression a1 = Expression.Parameter(typeof(object), "a1");
+        ParameterExpression a2 = Expression.Parameter(typeof(object), "a2");
+        UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
+        UnaryExpression arg1 = Expression.Convert(a1, ps[1].ParameterType);
+        UnaryExpression arg2 = Expression.Convert(a2, ps[2].ParameterType);
+        NewExpression newExpr = Expression.New(ctor, arg0, arg1, arg2);
+        Expression body = Expression.Convert(newExpr, typeof(object));
+        return Expression.Lambda<Func<object?, object?, object?, object?>>(body, a0, a1, a2).Compile();
     }
 
-    private static Func<object?, object?, object?, object?>? BuildCtorInvoker3(ConstructorInfo ctor)
+    private static Func<object?, object?, object?, object?, object?> BuildCtorInvoker4(ConstructorInfo ctor, ParameterInfo[] ps)
     {
-        try
-        {
-            ParameterInfo[] ps = ctor.GetParameters();
-            if (ps.Length != 3 || IsByRefLikeOrByRef(ps[0].ParameterType) || IsByRefLikeOrByRef(ps[1].ParameterType) ||
-                IsByRefLikeOrByRef(ps[2].ParameterType))
-                return null;
-
-            ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
-            ParameterExpression a1 = Expression.Parameter(typeof(object), "a1");
-            ParameterExpression a2 = Expression.Parameter(typeof(object), "a2");
-            UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
-            UnaryExpression arg1 = Expression.Convert(a1, ps[1].ParameterType);
-            UnaryExpression arg2 = Expression.Convert(a2, ps[2].ParameterType);
-            NewExpression newExpr = Expression.New(ctor, arg0, arg1, arg2);
-            Expression body = Expression.Convert(newExpr, typeof(object));
-            return Expression.Lambda<Func<object?, object?, object?, object?>>(body, a0, a1, a2).Compile();
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static Func<object?, object?, object?, object?, object?>? BuildCtorInvoker4(ConstructorInfo ctor)
-    {
-        try
-        {
-            ParameterInfo[] ps = ctor.GetParameters();
-            if (ps.Length != 4 || IsByRefLikeOrByRef(ps[0].ParameterType) || IsByRefLikeOrByRef(ps[1].ParameterType) ||
-                IsByRefLikeOrByRef(ps[2].ParameterType) || IsByRefLikeOrByRef(ps[3].ParameterType))
-                return null;
-
-            ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
-            ParameterExpression a1 = Expression.Parameter(typeof(object), "a1");
-            ParameterExpression a2 = Expression.Parameter(typeof(object), "a2");
-            ParameterExpression a3 = Expression.Parameter(typeof(object), "a3");
-            UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
-            UnaryExpression arg1 = Expression.Convert(a1, ps[1].ParameterType);
-            UnaryExpression arg2 = Expression.Convert(a2, ps[2].ParameterType);
-            UnaryExpression arg3 = Expression.Convert(a3, ps[3].ParameterType);
-            NewExpression newExpr = Expression.New(ctor, arg0, arg1, arg2, arg3);
-            Expression body = Expression.Convert(newExpr, typeof(object));
-            return Expression.Lambda<Func<object?, object?, object?, object?, object?>>(body, a0, a1, a2, a3).Compile();
-        }
-        catch
-        {
-            return null;
-        }
+        ParameterExpression a0 = Expression.Parameter(typeof(object), "a0");
+        ParameterExpression a1 = Expression.Parameter(typeof(object), "a1");
+        ParameterExpression a2 = Expression.Parameter(typeof(object), "a2");
+        ParameterExpression a3 = Expression.Parameter(typeof(object), "a3");
+        UnaryExpression arg0 = Expression.Convert(a0, ps[0].ParameterType);
+        UnaryExpression arg1 = Expression.Convert(a1, ps[1].ParameterType);
+        UnaryExpression arg2 = Expression.Convert(a2, ps[2].ParameterType);
+        UnaryExpression arg3 = Expression.Convert(a3, ps[3].ParameterType);
+        NewExpression newExpr = Expression.New(ctor, arg0, arg1, arg2, arg3);
+        Expression body = Expression.Convert(newExpr, typeof(object));
+        return Expression.Lambda<Func<object?, object?, object?, object?, object?>>(body, a0, a1, a2, a3).Compile();
     }
 }
