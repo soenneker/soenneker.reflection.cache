@@ -17,6 +17,12 @@ public class CachedMembers : ICachedMembers
         _memberInfos = cachedType.Type!.GetMembers(cachedTypes.Options.MemberFlags);
         int length = _memberInfos.Length;
 
+        if (length == 0)
+        {
+            _cachedArray = [];
+            return;
+        }
+
         _cachedArray = new CachedMember[length];
 
         for (var i = 0; i < length; i++)

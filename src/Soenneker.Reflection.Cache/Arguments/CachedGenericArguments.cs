@@ -14,6 +14,12 @@ public sealed class CachedGenericArguments : ICachedGenericArguments
     public CachedGenericArguments(CachedType cachedType, CachedTypes cachedTypes, bool threadSafe = true)
     {
         _genericArguments = cachedType.Type!.GetGenericArguments();
+        if (_genericArguments.Length == 0)
+        {
+            _cachedGenericArguments = [];
+            return;
+        }
+
         _cachedGenericArguments = new CachedType[_genericArguments.Length];
 
         for (var i = 0; i < _genericArguments.Length; i++)

@@ -29,6 +29,9 @@ public sealed class CachedProperties : ICachedProperties
         PropertyInfo[] props = cachedType.Type!.GetProperties(cachedTypes.Options.PropertyFlags);
         int len = props.Length;
 
+        if (len == 0)
+            return new CachedPropertiesCache([], FrozenDictionary<string, CachedProperty>.Empty, props);
+
         var cached = new CachedProperty[len];
         var dict = new Dictionary<string, CachedProperty>(len, StringComparer.Ordinal);
 

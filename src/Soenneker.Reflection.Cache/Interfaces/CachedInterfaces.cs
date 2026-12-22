@@ -27,6 +27,9 @@ public sealed class CachedInterfaces : ICachedInterfaces
     private CachedInterfacesCache BuildAll()
     {
         Type[] interfaces = _cachedType.Type!.GetInterfaces();
+        if (interfaces.Length == 0)
+            return new CachedInterfacesCache([], FrozenDictionary<string, CachedType>.Empty, interfaces);
+
         var cachedArray = new CachedType[interfaces.Length];
         var dict = new Dictionary<string, CachedType>(interfaces.Length * 2, StringComparer.Ordinal);
 

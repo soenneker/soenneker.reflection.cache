@@ -13,10 +13,7 @@ namespace Soenneker.Reflection.Cache.Attributes;
 /// <inheritdoc cref="ICachedCustomAttributes"/>
 public sealed class CachedCustomAttributes : ICachedCustomAttributes
 {
-    private readonly CachedType? _cachedType;
-    private readonly CachedMethod? _cachedMethod;
-    private readonly CachedConstructor? _cachedConstructor;
-    private readonly CachedMember? _cachedMember;
+    private readonly MemberInfo? _member;
 
     private ValueLazy<CachedAttribute[]> _cachedCustomAttributes;
     private ValueLazy<object[]> _cachedObjects;
@@ -27,59 +24,56 @@ public sealed class CachedCustomAttributes : ICachedCustomAttributes
     public CachedCustomAttributes(CachedType cachedType, CachedTypes cachedTypes, bool threadSafe = true)
     {
         _cachedTypes = cachedTypes;
-        _cachedType = cachedType;
+        _member = cachedType?.Type;
         _threadSafe = threadSafe;
     }
 
     public CachedCustomAttributes(CachedMethod cachedMethod, CachedTypes cachedTypes, bool threadSafe = true)
     {
         _cachedTypes = cachedTypes;
-        _cachedMethod = cachedMethod;
+        _member = cachedMethod?.MethodInfo;
         _threadSafe = threadSafe;
     }
 
     public CachedCustomAttributes(CachedConstructor cachedConstructor, CachedTypes cachedTypes, bool threadSafe = true)
     {
         _cachedTypes = cachedTypes;
-        _cachedConstructor = cachedConstructor;
+        _member = cachedConstructor?.ConstructorInfo;
         _threadSafe = threadSafe;
     }
 
     public CachedCustomAttributes(CachedMember cachedMember, CachedTypes cachedTypes, bool threadSafe = true)
     {
         _cachedTypes = cachedTypes;
-        _cachedMember = cachedMember;
+        _member = cachedMember?.MemberInfo;
         _threadSafe = threadSafe;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private object[] GetObjectsCache() =>
+        _cachedObjects.TryGetValue(out object[]? cached) ? cached : InitializeObjects();
+
+    private object[] InitializeObjects() =>
         _cachedObjects.GetOrCreate(_threadSafe, ref _sync, this, static self => self.LoadObjects());
 
-    private object[] LoadObjects()
-    {
-        if (_cachedType?.Type is { } type)
-            return type.GetCustomAttributes(inherit: true);
-
-        if (_cachedMethod?.MethodInfo is { } method)
-            return method.GetCustomAttributes(inherit: true);
-
-        if (_cachedConstructor?.ConstructorInfo is { } constructor)
-            return constructor.GetCustomAttributes(inherit: true);
-
-        if (_cachedMember?.MemberInfo is { } member)
-            return member.GetCustomAttributes(inherit: true);
-
-        return [];
-    }
+    private object[] LoadObjects() => _member?.GetCustomAttributes(inherit: true) ?? [];
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private CachedAttribute[] GetCachedAttributesCache() =>
-        _cachedCustomAttributes.GetOrCreate(_threadSafe, ref _sync, this,
-            static self => self.BuildCachedAttributes(self.GetObjectsCache()));
+        _cachedCustomAttributes.TryGetValue(out CachedAttribute[]? cached) ? cached : InitializeCachedAttributes();
+
+    private CachedAttribute[] InitializeCachedAttributes()
+    {
+        object[] attributes = GetObjectsCache();
+        return _cachedCustomAttributes.GetOrCreate(_threadSafe, ref _sync, (Self: this, Attributes: attributes),
+            static state => state.Self.BuildCachedAttributes(state.Attributes));
+    }
 
     private CachedAttribute[] BuildCachedAttributes(object[] attributes)
     {
+        if (attributes.Length == 0)
+            return [];
+
         var result = new CachedAttribute[attributes.Length];
 
         for (var i = 0; i < attributes.Length; i++)
@@ -103,19 +97,7 @@ public sealed class CachedCustomAttributes : ICachedCustomAttributes
             return null;
         }
 
-        if (_cachedType?.Type is { } type)
-            return type.GetCustomAttribute<T>(inherit: false);
-
-        if (_cachedMethod?.MethodInfo is { } method)
-            return method.GetCustomAttribute<T>(inherit: false);
-
-        if (_cachedConstructor?.ConstructorInfo is { } ctor)
-            return ctor.GetCustomAttribute<T>(inherit: false);
-
-        if (_cachedMember?.MemberInfo is { } member)
-            return member.GetCustomAttribute<T>(inherit: false);
-
-        return null;
+        return _member?.GetCustomAttribute<T>(inherit: false);
     }
 
     public CachedAttribute[] GetCachedCustomAttributes()

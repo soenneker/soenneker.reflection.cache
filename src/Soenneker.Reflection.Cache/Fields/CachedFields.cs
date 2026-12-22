@@ -29,6 +29,9 @@ public sealed class CachedFields : ICachedFields
         FieldInfo[] fields = cachedType.Type!.GetFields(cachedTypes.Options.FieldFlags);
         int len = fields.Length;
 
+        if (len == 0)
+            return new CachedFieldsCache([], FrozenDictionary<string, CachedField>.Empty, fields);
+
         var cached = new CachedField[len];
         var dict = new Dictionary<string, CachedField>(len, StringComparer.Ordinal);
 
